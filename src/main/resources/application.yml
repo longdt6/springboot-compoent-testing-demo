@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: springboot-component-testing-demo
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/greeting_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+
+server:
+  port: ${SERVER_PORT:8080}
