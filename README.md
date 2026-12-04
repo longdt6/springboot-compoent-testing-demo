@@ -13,12 +13,21 @@ Project demo **Spring Boot 3.4 (Java 21, Maven)** cung cấp Hello World / Greet
 - `src/main/java/com/example/demo/greeting/`: Entity, Repository, DTOs, Service, REST Controller (`/api/v1/greetings`)
 - `src/main/java/com/example/demo/exception/`: Custom exception & `@RestControllerAdvice`
 - `src/main/resources/db/migration/`: Flyway SQL migrations (`V1__create_greetings_table.sql`)
-- `src/test/java/com/example/demo/component/`:
+- `src/test/java/com/example/demo/unit/`: Unit test thuần (JUnit 5 + Mockito + AssertJ, không cần Spring Context hay Docker)
+  - `greeting/`: `GreetingServiceTest`, `GreetingControllerTest`, `GreetingDtosTest`
+  - `exception/`: `GlobalExceptionHandlerTest`
+- `src/test/java/com/example/demo/component/`: Component test full-flow với `@SpringBootTest(RANDOM_PORT)` + Testcontainers
   - `TestcontainersConfig`: Khai báo `PostgreSQLContainer` với `@ServiceConnection`
   - `BaseComponentTest`: Base class cấu hình `RANDOM_PORT`, `RestAssured` và dọn dữ liệu trước mỗi test
   - `GreetingComponentTest`: Bộ component test kiểm chứng full flow HTTP -> Service -> DB
 
-## Chạy Component Testing
+## Chạy Unit Testing (không cần Docker)
+
+```bash
+mvn test
+```
+
+## Chạy Component Testing (cần Docker)
 
 Bật Docker daemon trước, sau đó chạy:
 
@@ -26,7 +35,7 @@ Bật Docker daemon trước, sau đó chạy:
 mvn verify
 ```
 
-> Lưu ý: `maven-surefire-plugin` chạy unit test (`*Test.java`) ở `mvn test`, còn `maven-failsafe-plugin` chạy component test (`*ComponentTest.java`) ở `mvn verify`.
+> Lưu ý: `maven-surefire-plugin` chạy unit test (`*Test.java` trong `unit/`) ở `mvn test`, còn `maven-failsafe-plugin` chạy component test (`*ComponentTest.java` trong `component/`) ở `mvn verify`.
 
 ## Chạy ứng dụng Local
 
