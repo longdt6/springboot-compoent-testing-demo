@@ -7,6 +7,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.serverError;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -137,9 +142,53 @@ class GreetingComponentTest extends BaseComponentTest {
     }
 
     @Test
-    @DisplayName("PUT /greetings/{id} updates persisted record and returns 404 for unknown ID")
+    @DisplayName("GET /greetings/{id} caches response in Redis and serves subsequent reads from Redis")
+    void shouldCacheGreetingInRedisAndServeFromCache() {
+        Greeting saved = greetingRepository.save(new Greeting("CacheUser", "Stored in Postgres first"));
+        String cacheKey = "greetings::" + saved.getId();
+
+        assertThat(stringRedisTemplate.hasKey(cacheKey)).isFalse();
+
+        // First call: cache miss -> reads from PostgreSQL and populates Redis
+        given()
+                .when()
+                .get(BASE_PATH + "/{id}", saved.getId())
+                .then()
+                .statusCode(200)
+                .body("recipient", equalTo("CacheUser"))
+                .body("message", equalTo("Stored in Postgres first"));
+
+        assertThat(stringRedisTemplate.hasKey(cacheKey)).isTrue();
+        String cachedJson = stringRedisTemplate.opsForValue().get(cacheKey);
+        assertThat(cachedJson).contains("CacheUser").contains("Stored in Postgres first");
+
+        // Delete directly from PostgreSQL (bypassing service/cache) to prove 2nd call reads from Redis
+        greetingRepository.deleteById(saved.getId());
+        assertThat(greetingRepository.existsById(saved.getId())).isFalse();
+
+        given()
+                .when()
+                .get(BASE_PATH + "/{id}", saved.getId())
+                .then()
+                .statusCode(200)
+                .body("id", equalTo(saved.getId().intValue()))
+                .body("recipient", equalTo("CacheUser"))
+                .body("message", equalTo("Stored in Postgres first"));
+    }
+
+    @Test
+    @DisplayName("PUT /greetings/{id} updates PostgreSQL and refreshes Redis cache")
     void shouldUpdateGreetingAndPersistChanges() {
         Greeting saved = greetingRepository.save(new Greeting("Dave", "Initial message"));
+        String cacheKey = "greetings::" + saved.getId();
+
+        // Warm up Redis cache
+        given()
+                .when()
+                .get(BASE_PATH + "/{id}", saved.getId())
+                .then()
+                .statusCode(200);
+        assertThat(stringRedisTemplate.opsForValue().get(cacheKey)).contains("Initial message");
 
         Map<String, String> updatePayload = Map.of(
                 "recipient", "David",
@@ -161,6 +210,9 @@ class GreetingComponentTest extends BaseComponentTest {
         assertThat(reloaded.getRecipient()).isEqualTo("David");
         assertThat(reloaded.getMessage()).isEqualTo("Updated message");
 
+        String refreshedCache = stringRedisTemplate.opsForValue().get(cacheKey);
+        assertThat(refreshedCache).contains("David").contains("Updated message");
+
         given()
                 .contentType(ContentType.JSON)
                 .body(updatePayload)
@@ -171,9 +223,18 @@ class GreetingComponentTest extends BaseComponentTest {
     }
 
     @Test
-    @DisplayName("DELETE /greetings/{id} removes record from PostgreSQL and returns 204")
+    @DisplayName("DELETE /greetings/{id} removes record from PostgreSQL and evicts Redis cache")
     void shouldDeleteGreetingAndReturn404Subsequently() {
         Greeting saved = greetingRepository.save(new Greeting("Eve", "Temporary greeting"));
+        String cacheKey = "greetings::" + saved.getId();
+
+        // Warm up Redis cache
+        given()
+                .when()
+                .get(BASE_PATH + "/{id}", saved.getId())
+                .then()
+                .statusCode(200);
+        assertThat(stringRedisTemplate.hasKey(cacheKey)).isTrue();
 
         given()
                 .when()
@@ -182,6 +243,7 @@ class GreetingComponentTest extends BaseComponentTest {
                 .statusCode(204);
 
         assertThat(greetingRepository.existsById(saved.getId())).isFalse();
+        assertThat(stringRedisTemplate.hasKey(cacheKey)).isFalse();
 
         given()
                 .when()
@@ -194,5 +256,72 @@ class GreetingComponentTest extends BaseComponentTest {
                 .delete(BASE_PATH + "/{id}", 999999L)
                 .then()
                 .statusCode(404);
+    }
+
+    @Test
+    @DisplayName("POST /greetings/inspired fetches quote from External API, saves in PostgreSQL, and caches in Redis")
+    void shouldCreateInspiredGreetingAcrossExternalApiPostgresAndRedis() {
+        WIREMOCK_SERVER.stubFor(get(urlEqualTo("/quotes/random"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "id": 42,
+                                  "quote": "Simplicity is the soul of efficiency.",
+                                  "author": "Austin Freeman"
+                                }
+                                """)));
+
+        Long createdId = given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("recipient", "Long"))
+                .when()
+                .post(BASE_PATH + "/inspired")
+                .then()
+                .statusCode(201)
+                .contentType(ContentType.JSON)
+                .body("id", notNullValue())
+                .body("recipient", equalTo("Long"))
+                .body("message", equalTo("\"Simplicity is the soul of efficiency.\" — Austin Freeman"))
+                .body("createdAt", notNullValue())
+                .extract()
+                .jsonPath()
+                .getLong("id");
+
+        // Verify persisted in PostgreSQL
+        Greeting stored = greetingRepository.findById(createdId).orElseThrow();
+        assertThat(stored.getRecipient()).isEqualTo("Long");
+        assertThat(stored.getMessage()).isEqualTo("\"Simplicity is the soul of efficiency.\" — Austin Freeman");
+
+        // Verify cached in Redis
+        String cacheKey = "greetings::" + createdId;
+        assertThat(stringRedisTemplate.hasKey(cacheKey)).isTrue();
+        assertThat(stringRedisTemplate.opsForValue().get(cacheKey))
+                .contains("Simplicity is the soul of efficiency.")
+                .contains("Austin Freeman");
+
+        // Verify External API was called exactly once
+        WIREMOCK_SERVER.verify(1, getRequestedFor(urlEqualTo("/quotes/random")));
+    }
+
+    @Test
+    @DisplayName("POST /greetings/inspired returns 502 and persists nothing when External API fails")
+    void shouldReturn502WhenExternalQuoteApiFailsDuringInspiredGreeting() {
+        WIREMOCK_SERVER.stubFor(get(urlEqualTo("/quotes/random"))
+                .willReturn(serverError()));
+
+        given()
+                .contentType(ContentType.JSON)
+                .body(Map.of("recipient", "Long"))
+                .when()
+                .post(BASE_PATH + "/inspired")
+                .then()
+                .statusCode(502)
+                .body("status", equalTo(502))
+                .body("error", equalTo("Bad Gateway"))
+                .body("message", containsString("external API"));
+
+        assertThat(greetingRepository.count()).isZero();
     }
 }

@@ -21,6 +21,13 @@ public final class GreetingDtos {
     ) {
     }
 
+    public record CreateInspiredGreetingRequest(
+            @NotBlank(message = "recipient must not be blank")
+            @Size(max = 100, message = "recipient must be at most 100 characters")
+            String recipient
+    ) {
+    }
+
     public record UpdateGreetingRequest(
             @NotBlank(message = "recipient must not be blank")
             @Size(max = 100, message = "recipient must be at most 100 characters")

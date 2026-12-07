@@ -3,10 +3,13 @@ package com.example.demo.unit.greeting;
 import com.example.demo.exception.GreetingNotFoundException;
 import com.example.demo.greeting.Greeting;
 import com.example.demo.greeting.GreetingDtos.CreateGreetingRequest;
+import com.example.demo.greeting.GreetingDtos.CreateInspiredGreetingRequest;
 import com.example.demo.greeting.GreetingDtos.GreetingResponse;
 import com.example.demo.greeting.GreetingDtos.UpdateGreetingRequest;
 import com.example.demo.greeting.GreetingRepository;
 import com.example.demo.greeting.GreetingService;
+import com.example.demo.quote.QuoteDtos.QuoteResponse;
+import com.example.demo.quote.QuoteService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +37,9 @@ class GreetingServiceTest {
     @Mock
     private GreetingRepository repository;
 
+    @Mock
+    private QuoteService quoteService;
+
     @InjectMocks
     private GreetingService greetingService;
 
@@ -59,6 +65,49 @@ class GreetingServiceTest {
         assertThat(response.recipient()).isEqualTo("Long");
         assertThat(response.message()).isEqualTo("Hello Unit Test!");
         assertThat(response.createdAt()).isEqualTo(createdAt);
+    }
+
+    @Test
+    @DisplayName("createInspired() fetches random quote, formats message, and persists greeting")
+    void shouldCreateInspiredGreetingFromQuote() {
+        Instant createdAt = Instant.parse("2026-12-07T10:00:00Z");
+        when(quoteService.getRandomQuote()).thenReturn(
+                new QuoteResponse(10L, "Stay hungry, stay foolish.", "Steve Jobs")
+        );
+        when(repository.save(any(Greeting.class))).thenAnswer(invocation -> {
+            Greeting toSave = invocation.getArgument(0);
+            return greetingWith(2L, toSave.getRecipient(), toSave.getMessage(), createdAt);
+        });
+
+        GreetingResponse response = greetingService.createInspired(
+                new CreateInspiredGreetingRequest("  Long  ")
+        );
+
+        ArgumentCaptor<Greeting> captor = ArgumentCaptor.forClass(Greeting.class);
+        verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getRecipient()).isEqualTo("Long");
+        assertThat(captor.getValue().getMessage()).isEqualTo("\"Stay hungry, stay foolish.\" — Steve Jobs");
+        assertThat(response.id()).isEqualTo(2L);
+        assertThat(response.message()).isEqualTo("\"Stay hungry, stay foolish.\" — Steve Jobs");
+    }
+
+    @Test
+    @DisplayName("createInspired() truncates message to 255 characters when external quote is too long")
+    void shouldTruncateOverlongQuoteMessageTo255Chars() {
+        String longQuote = "A".repeat(300);
+        when(quoteService.getRandomQuote()).thenReturn(
+                new QuoteResponse(11L, longQuote, "Long Author")
+        );
+        when(repository.save(any(Greeting.class))).thenAnswer(invocation -> {
+            Greeting toSave = invocation.getArgument(0);
+            return greetingWith(3L, toSave.getRecipient(), toSave.getMessage(), Instant.now());
+        });
+
+        GreetingResponse response = greetingService.createInspired(
+                new CreateInspiredGreetingRequest("Alice")
+        );
+
+        assertThat(response.message()).hasSize(255).endsWith("...");
     }
 
     @Test

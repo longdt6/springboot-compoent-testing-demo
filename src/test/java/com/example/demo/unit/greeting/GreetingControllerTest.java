@@ -2,6 +2,7 @@ package com.example.demo.unit.greeting;
 
 import com.example.demo.greeting.GreetingController;
 import com.example.demo.greeting.GreetingDtos.CreateGreetingRequest;
+import com.example.demo.greeting.GreetingDtos.CreateInspiredGreetingRequest;
 import com.example.demo.greeting.GreetingDtos.GreetingResponse;
 import com.example.demo.greeting.GreetingDtos.HelloResponse;
 import com.example.demo.greeting.GreetingDtos.UpdateGreetingRequest;
@@ -63,6 +64,20 @@ class GreetingControllerTest {
         ResponseEntity<GreetingResponse> response = controller.createGreeting(request);
 
         verify(greetingService).create(request);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).isEqualTo(created);
+    }
+
+    @Test
+    @DisplayName("createInspiredGreeting() delegates to service and returns 201 Created with body")
+    void shouldCreateInspiredGreetingWithCreatedStatus() {
+        CreateInspiredGreetingRequest request = new CreateInspiredGreetingRequest("Long");
+        GreetingResponse created = new GreetingResponse(2L, "Long", "\"Quote\" — Author", Instant.parse("2026-12-07T10:00:00Z"));
+        when(greetingService.createInspired(request)).thenReturn(created);
+
+        ResponseEntity<GreetingResponse> response = controller.createInspiredGreeting(request);
+
+        verify(greetingService).createInspired(request);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody()).isEqualTo(created);
     }

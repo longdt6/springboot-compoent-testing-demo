@@ -1,6 +1,7 @@
 package com.example.demo.greeting;
 
 import com.example.demo.greeting.GreetingDtos.CreateGreetingRequest;
+import com.example.demo.greeting.GreetingDtos.CreateInspiredGreetingRequest;
 import com.example.demo.greeting.GreetingDtos.GreetingResponse;
 import com.example.demo.greeting.GreetingDtos.HelloResponse;
 import com.example.demo.greeting.GreetingDtos.UpdateGreetingRequest;
@@ -38,6 +39,14 @@ public class GreetingController {
     @PostMapping
     public ResponseEntity<GreetingResponse> createGreeting(@Valid @RequestBody CreateGreetingRequest body) {
         GreetingResponse created = greetingService.create(body);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PostMapping("/inspired")
+    public ResponseEntity<GreetingResponse> createInspiredGreeting(
+            @Valid @RequestBody CreateInspiredGreetingRequest body
+    ) {
+        GreetingResponse created = greetingService.createInspired(body);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
