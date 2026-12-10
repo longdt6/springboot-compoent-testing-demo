@@ -1,0 +1,77 @@
+@startuml service-anatomy
+title Service Anatomy & External Communications (2-Level)\nspringboot-component-testing-demo
+
+left to right direction
+hide stereotype
+
+skinparam shadowing false
+skinparam roundCorner 10
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 12
+skinparam ArrowFontSize 11
+skinparam ArrowColor #37474F
+skinparam ArrowFontColor #263238
+skinparam nodesep 40
+skinparam ranksep 65
+
+skinparam actor {
+    BackgroundColor #ECEFF1
+    BorderColor #455A64
+}
+
+skinparam rectangle {
+    BackgroundColor #FAFAFA
+    BorderColor #37474F
+}
+
+skinparam component {
+    BackgroundColor #E3F2FD
+    BorderColor #1565C0
+}
+
+skinparam database {
+    BackgroundColor<<external-db>> #E8EAF6
+    BorderColor<<external-db>> #283593
+    BackgroundColor<<external-cache>> #FFEBEE
+    BorderColor<<external-cache>> #C62828
+}
+
+skinparam cloud {
+    BackgroundColor<<external-api>> #E0F2F1
+    BorderColor<<external-api>> #00695C
+}
+
+' =============================================================================
+' LEVEL 1: CLIENT & SERVICE BOUNDARY
+' =============================================================================
+actor "HTTP Client" as client
+
+rectangle "<b>springboot-component-testing-demo</b>\n<i>Spring Boot 3.4 | Java 21 | :8080</i>" as app {
+    ' =========================================================================
+    ' LEVEL 2: INTERNAL MODULES
+    ' =========================================================================
+    component "<b>Greeting Module</b>\n<i>Controller · Service · Repository</i>\n/api/v1/greetings" as greeting
+    component "<b>Quote Module</b>\n<i>Controller · Service · Client</i>\n/api/v1/quotes" as quote
+}
+
+' =============================================================================
+' LEVEL 1: EXTERNAL SERVICES
+' =============================================================================
+database "<b>PostgreSQL 16</b>\n<i>greeting_db (:5432)</i>" as postgres <<external-db>>
+database "<b>Redis 7</b>\n<i>Cache (:6379)</i>" as redis <<external-cache>>
+cloud "<b>DummyJSON Quotes API</b>\n<i>https://dummyjson.com</i>" as dummyJson <<external-api>>
+
+' =============================================================================
+' COMMUNICATIONS
+' =============================================================================
+client --> greeting : "HTTP / JSON"
+client --> quote : "HTTP / JSON"
+
+greeting --> quote : "getRandomQuote()\n(POST /inspired)"
+
+greeting -[#283593,bold]-> postgres : "JDBC / SQL\nJPA CRUD & Flyway"
+greeting -[#C62828,bold]-> redis : "RESP / JSON\ncache: greetings (TTL 5m)"
+quote -[#C62828,bold]-> redis : "RESP / JSON\ncache: quotes (TTL 10m)"
+quote -[#00695C,bold]-> dummyJson : "HTTPS / RestClient\nGET /quotes/random, /{id}"
+
+@enduml
